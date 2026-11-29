@@ -27,20 +27,29 @@ already done). Then:
 cd ~/robot-yolo
 ssh unitree@192.168.123.164 "mkdir -p ~/aayush_person_track/models"
 scp -r src Makefile scripts unitree@192.168.123.164:aayush_person_track/
-scp models/yunet_*.onnx models/palm_192.onnx models/handpose_224.onnx unitree@192.168.123.164:aayush_person_track/models/
+scp models/yunet_*.onnx models/palm_192.onnx models/handpose_224.onnx models/sface_112.onnx models/pose_256.onnx unitree@192.168.123.164:aayush_person_track/models/
 ```
-After code changes only the `src Makefile scripts` line is needed, then step 3.
+After code changes only the `src Makefile scripts` line is needed, then step 3. If the robot already has the
+older models, copy only the newer ones: `scp models/sface_112.onnx models/pose_256.onnx unitree@192.168.123.164:aayush_person_track/models/`.
 
 ## 2. Build the engines (Terminal 2, once)
 
 ```bash
 cd ~/aayush_person_track && chmod +x scripts/*.sh
-scripts/build_engines.sh          # yunet_640x384, palm_192, handpose_224, then yunet_416x256 and 320x192; fp16
+scripts/build_engines.sh          # yunet_640x384, palm_192, handpose_224, sface_112, pose_256, then yunet_416x256 and 320x192; fp16
 cat logs/engines.md
 ```
-Each must end with `exit 0` and a table row with a time in ms; the first three are the ones the app needs.
+Each must end with `exit 0` and a table row with a time in ms; the first five are the ones the app needs.
+Engines that exist are skipped, so only the new ones are built (`sface_112`: 38 MB model, a few minutes;
+`pose_256`: about a minute). Without `models/sface_112.fp16.engine` the app still runs, with the tracker's IDs and
+a warning; without `models/pose_256.fp16.engine` it runs with "a hand belongs to the nearest face" and a warning.
 If one says FAILED, paste the output. (Optional: `LEAN=1 ...` builds without cuDNN/cuBLAS for less RAM;
 `PRECS="fp16 fp32"` adds fp32 engines for comparisons.)
+
+If the robot has face engines built before 2026-11-20 (the face models then decoded inside TensorRT, which
+TensorRT 8.5 gets wrong), copy the new `models/yunet_*.onnx` and rebuild them:
+`FORCE=1 scripts/build_engines.sh models/yunet_640x384.onnx models/yunet_416x256.onnx models/yunet_320x192.onnx`.
+The app refuses an old face engine with a message saying so.
 
 ## 3. Build the app (Terminal 2)
 
@@ -84,8 +93,23 @@ Look for `driver reports 1280x720 @ 30.0 FPS, format YUYV`, then one line per se
 http://192.168.123.164:8090/ on the Mac: green box = the followed face, orange skeletons = their hands with the
 gesture. Stand 1-2 m away, hold up a hand and make gestures; each recognised gesture prints a line such as
 `[   12.34 s] target 1, right hand: Thumbs up`. Check that **left/right** match your real hands (if they are
-swapped, tell me). Ctrl+C prints the summary. If it says the camera is busy, run `sudo -v` and try again.
+swapped, tell me). **Focus:** with two people in view, the one who gestures gets the green box and keeps it
+until the other one gestures (`focus: face 1 -> face 4` is printed; a grey hand labelled `id N?` is a hand of
+another person being watched). **Same ID again:** walk out of the picture, wait 3 s, come back: after a moment
+of `id ?` the box must show your old ID. Ctrl+C prints the summary. If it says the camera is busy, run `sudo -v` and try again.
 Faces only: add `--no-hands`.
+
+With two people (A and B, side by side, 1-2 m away), check the new parts:
+1. **Whose hand:** both stand still; A is followed (green). B holds a hand up right next to A's face and makes a
+   gesture: no `target ..., hand:` line for it, and in the live view B's arm (grey line) ends at that hand. Then A
+   holds a hand next to B's face: it stays orange (A's). The summary's "whose hand" line counts how often a hand
+   near the followed face turned out to be someone else's.
+2. **Talking:** A gestures: `id A is talking (gesturing) ...` and `TALKING` in the status line. While A keeps
+   gesturing (pauses under 5 s), B gestures: nothing happens, the focus stays on A. A stops: 5 s later
+   `id A stopped talking ...`; now B gestures: `focus: face A -> face B` and B is talking.
+3. **Turn:** one person walks slowly from left to right: `target N: turn left 20 deg` ... `centred` ...
+   `turn right 20 deg` lines, and the large line in the live view follows. Standing at the picture's edge should
+   say about 30 deg.
 
 ## 7. Recorded clip (Terminal 2, optional)
 

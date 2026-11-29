@@ -35,7 +35,7 @@ fi
 if [ $# -gt 0 ]; then
     files=("$@")
 else
-    files=(models/yunet_640x384.onnx models/palm_192.onnx models/handpose_224.onnx
+    files=(models/yunet_640x384.onnx models/palm_192.onnx models/handpose_224.onnx models/sface_112.onnx models/pose_256.onnx
            models/yunet_416x256.onnx models/yunet_320x192.onnx)
 fi
 

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 namespace pt {
 
@@ -86,6 +87,7 @@ void draw_overlay(cv::Mat& img, const Overlay& ov, float box_scale) {
     const int thin = std::max(1, static_cast<int>(2 * scale)), thick = std::max(2, static_cast<int>(4 * scale));
     auto P = [&](float x, float y) { return cv::Point(static_cast<int>(x * box_scale), static_cast<int>(y * box_scale)); };
     const cv::Scalar green(0, 220, 0), grey(160, 160, 160), orange(0, 160, 255), yellow(0, 255, 255);
+    for (const auto& l : ov.lines) cv::line(img, P(l.x1, l.y1), P(l.x2, l.y2), l.highlight ? green : grey, thin);
     for (const auto& b : ov.boxes) {
         const cv::Scalar col = b.highlight ? green : grey;
         cv::rectangle(img, P(b.x1, b.y1), P(b.x2, b.y2), col, b.highlight ? thick : thin);
@@ -105,11 +107,14 @@ void draw_overlay(cv::Mat& img, const Overlay& ov, float box_scale) {
                         cv::FONT_HERSHEY_SIMPLEX, 0.7 * scale, col, thick);
         }
     }
-    char txt[160];
+    char txt[256];
     std::snprintf(txt, sizeof(txt), "frame %llu  %.1f FPS  latency %.1f ms  %s",
                   static_cast<unsigned long long>(ov.frame), ov.fps, ov.latency_ms, ov.status.c_str());
     cv::putText(img, txt, cv::Point(10, static_cast<int>(30 * scale)), cv::FONT_HERSHEY_SIMPLEX, 0.8 * scale, yellow,
                 thin);
+    if (!ov.headline.empty())
+        cv::putText(img, ov.headline, cv::Point(10, static_cast<int>(72 * scale)), cv::FONT_HERSHEY_SIMPLEX,
+                    1.1 * scale, orange, thick);
 }
 
 }  // namespace pt

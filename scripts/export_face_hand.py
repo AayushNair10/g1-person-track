@@ -6,15 +6,24 @@ Source models (downloaded from OpenCV Zoo into models/ if missing; nothing is in
   face_detection_yunet_2023mar.onnx           YuNet face detector (MIT)
   palm_detection_mediapipe_2023feb.onnx       MediaPipe palm detector (Apache-2.0)
   handpose_estimation_mediapipe_2023feb.onnx  MediaPipe hand landmarks (Apache-2.0)
+  face_recognition_sface_2021dec.onnx         SFace face embedding (Apache-2.0), to give a returning face its ID back
+  pose_estimation_mediapipe_2023mar.onnx      MediaPipe BlazePose body landmarks (Apache-2.0), to tell whose hand it is
 
 Writes (one input and one output each, fixed shapes, checked against the TRT 8.5 ONNX parser):
-  models/yunet_<W>x<H>.onnx  in 1x3xHxW (BGR, 0..255)  out 1x100x15: x1 y1 x2 y2 score, 5 face points (x, y);
-                             input pixels, the best 100 by score. The decoding (grid offsets, exp, score =
-                             sqrt(cls * obj)) and the top-K run inside TensorRT; NMS stays on the CPU (<= 100 boxes).
+  models/yunet_<W>x<H>.onnx  in 1x3xHxW (BGR, 0..255)  out 1xNx16: the model's raw heads side by side, one row per
+                             anchor (strides 8, 16, 32, each grid row by row): cls obj, dx dy dw dh, 5 points (dx dy).
+                             The decoding runs on the CPU (src/face_detector.hpp). It used to run inside TensorRT,
+                             but TensorRT 8.5 on the robot got the boxes wrong (scores right, boxes near 0; checked
+                             with trtexec on a camera frame, fp16 and fp32 alike), while the raw heads come out right.
   models/palm_192.onnx       in 1x192x192x3 (RGB, 0..1)  out 1x32x21: score logit, 18 regressors (box cx cy w h,
                              7 points), anchor x y; the best 32 by score
   models/handpose_224.onnx   in 1x224x224x3 (RGB, 0..1)  out 1x128: 21 landmarks x y z (input pixels), presence,
                              handedness, 21 world landmarks x y z (metres)
+  models/sface_112.onnx      in 1x3x112x112 (RGB, 0..255, the aligned face)  out 1x128: the face's embedding.
+                             The original with its two constant "inputs" turned into plain constants.
+  models/pose_256.onnx       in 1x256x256x3 (RGB, 0..1, the person's crop)  out 1x196: 39 points x y z (input
+                             pixels) + visibility and presence logits, then the pose score (0..1). The segmentation
+                             mask, heatmap and world-landmark heads are cut off (unused; 0.31 instead of 0.40 GFLOPs).
   models/face_hand_report.json
 
 Each new graph is checked with ONNX Runtime against the original model on the same inputs (the numbers must be
@@ -41,11 +50,14 @@ SOURCES = {
     "face_detection_yunet_2023mar.onnx": ("face_detection_yunet/", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
     "palm_detection_mediapipe_2023feb.onnx": ("palm_detection_mediapipe/", "78ff51c38496b7fc8b8ebdb6cc8c1abb02fa6c38427c6848254cdaba57fcce7c"),
     "handpose_estimation_mediapipe_2023feb.onnx": ("handpose_estimation_mediapipe/", "db0898ae717b76b075d9bf563af315b29562e11f8df5027a1ef07b02bef6d81c"),
+    "face_recognition_sface_2021dec.onnx": ("face_recognition_sface/", "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"),
+    "pose_estimation_mediapipe_2023mar.onnx": ("pose_estimation_mediapipe/", "9d89c599319a18fb7d2e28451a883476164543182bafca5f09eb2cf767ed2f3f"),
 }
 YUNET_SIZES = [(640, 384), (416, 256), (320, 192)]  # (W, H); multiples of 32, 16:9 pictures inside
 YUNET_TOPK = 100
 PALM_TOPK = 32
 PALM_INPUT = 192
+POSE_INPUT = 256
 
 
 def fetch(models):
@@ -86,6 +98,24 @@ def yunet_grids(w, h):
 
 
 def make_yunet(src, dst, w, h):
+    """The original model at size w x h, its 12 heads concatenated: 1 x N x 16 (see the top of this file)."""
+    m = onnx.load(str(src))
+    g = m.graph
+    inp = g.input[0].type.tensor_type.shape
+    inp.dim[2].dim_value, inp.dim[3].dim_value = h, w
+    del g.value_info[:]  # the stored shapes are for 640x640
+    parts = []
+    for s in (8, 16, 32):
+        parts.append(node(g, "Concat", ["cls_%d" % s, "obj_%d" % s, "bbox_%d" % s, "kps_%d" % s], ["raw_%d" % s], axis=2))
+    node(g, "Concat", parts, ["raw"], axis=1)
+    n = sum((w // s) * (h // s) for s in (8, 16, 32))
+    set_output(g, "raw", [1, n, 16])
+    onnx.checker.check_model(m)
+    onnx.save(m, str(dst))
+
+
+def make_yunet_decoded(src, dst, w, h):
+    """NOT USED: the decoding inside the graph, as it was until 2026-11-20 (wrong boxes on TensorRT 8.5)."""
     m = onnx.load(str(src))
     g = m.graph
     inp = g.input[0].type.tensor_type.shape
@@ -200,10 +230,19 @@ def resized_original(src, w, h):
     return m.SerializeToString()
 
 
+def raw_reference(outs, names):
+    """The original model's 12 outputs side by side, in the order of make_yunet."""
+    o = dict(zip(names, outs))
+    return np.concatenate([np.concatenate([o["cls_%d" % s][0], o["obj_%d" % s][0], o["bbox_%d" % s][0], o["kps_%d" % s][0]], 1)
+                           for s in (8, 16, 32)])
+
+
 def check_yunet(src, dst, w, h, frames):
     import cv2
+    import facehand_ref as R
     new, orig = session(str(dst)), session(resized_original(src, w, h))
     names = [o.name for o in orig.get_outputs()]
+    lb = R.make_letterbox(0, 0, w, h, w, h)  # input = picture, no letterbox
     worst = 0.0
     cv_ious, cv_dscore, cv_missing, cv_count = [], [], 0, 0
     det = cv2.FaceDetectorYN.create(str(src), "", (w, h), 0.6, 0.3, 5000)
@@ -215,23 +254,20 @@ def check_yunet(src, dst, w, h, frames):
         faces = det.detect(img)[1]
         faces = np.zeros((0, 15)) if faces is None else faces
         cv_count += len(faces)
-        out = new.run(None, {"input": inputs[-1]})[0][0]
-        keep = nms(out, 0.6, 0.3)
+        ours = R.decode_faces(new.run(None, {"input": inputs[-1]})[0][0], lb, w, h, clip=False)  # the app's decoding
         for fc in faces:
             box = np.array([fc[0], fc[1], fc[0] + fc[2], fc[1] + fc[3]])
-            ious = [iou(box, out[i, :4]) for i in keep]
+            ious = [iou(box, o[:4]) for o in ours]
             j = int(np.argmax(ious)) if ious else -1
             if j < 0 or ious[j] < 0.5:
                 cv_missing += 1
                 continue
             cv_ious.append(ious[j])
-            cv_dscore.append(abs(fc[14] - out[keep[j], 4]))
+            cv_dscore.append(abs(fc[14] - ours[j][4]))
     for x in inputs:
-        ref = yunet_reference_decode(orig.run(None, {"input": x}), names, w, h)
-        got = new.run(None, {"input": x})[0][0]
-        order = np.argsort(-ref[:, 4], kind="stable")[:YUNET_TOPK]
-        worst = max(worst, float(np.abs(ref[order] - got).max()))
-    return {"max_abs_diff_vs_original_decoded": worst,
+        ref = raw_reference(orig.run(None, {"input": x}), names)
+        worst = max(worst, float(np.abs(ref - new.run(None, {"input": x})[0][0]).max()))
+    return {"max_abs_diff_vs_original_heads": worst,
             "opencv_faces": cv_count, "opencv_faces_not_found": cv_missing,
             "opencv_box_iou_min": float(min(cv_ious)) if cv_ious else None,
             "opencv_score_diff_max": float(max(cv_dscore)) if cv_dscore else None}
@@ -283,6 +319,57 @@ def nms(rows, conf, thr):
     return keep
 
 
+def make_sface(src, dst):
+    """Only 'data' stays a graph input: the other listed inputs are constants (they have initializers)."""
+    m = onnx.load(str(src))
+    inits = {i.name for i in m.graph.initializer}
+    keep = [i for i in m.graph.input if i.name not in inits]
+    assert [i.name for i in keep] == ["data"], [i.name for i in keep]
+    del m.graph.input[:]
+    m.graph.input.extend(keep)
+    onnx.checker.check_model(m)
+    onnx.save(m, str(dst))
+
+
+def check_sface(src, dst):
+    import onnxruntime as ort
+    a = ort.InferenceSession(str(src), providers=["CPUExecutionProvider"])
+    b = ort.InferenceSession(str(dst), providers=["CPUExecutionProvider"])
+    rng = np.random.default_rng(0)
+    worst = 0.0
+    for _ in range(4):
+        x = rng.uniform(0, 255, (1, 3, 112, 112)).astype(np.float32)
+        worst = max(worst, float(np.abs(a.run(None, {"data": x})[0] - b.run(None, {"data": x})[0]).max()))
+    assert worst < 1e-4, worst  # constants are folded now: last-digit differences only
+    return "max |difference| to the original on 4 inputs: %.1e" % worst
+
+
+def make_pose(src, dst):
+    """Only the landmarks (1x195) and the pose score (1x1, already a sigmoid) are kept, as one 1x196 vector."""
+    m = onnx.load(str(src))
+    m = onnx.utils.Extractor(m).extract_model(["input_1"], ["Identity", "Identity_1"])
+    g = m.graph
+    node(g, "Concat", ["Identity", "Identity_1"], ["pose"], axis=1)
+    set_output(g, "pose", [1, 196])
+    del m.opset_import[:]
+    m.opset_import.extend([helper.make_opsetid("", 13)])  # the ai.onnx.ml domain of the original is unused
+    onnx.checker.check_model(m)
+    onnx.save(m, str(dst))
+
+
+def check_pose(src, dst):
+    new, orig = session(str(dst)), session(str(src))
+    rng = np.random.default_rng(3)
+    worst = 0.0
+    for _ in range(3):
+        x = rng.uniform(0, 1, (1, POSE_INPUT, POSE_INPUT, 3)).astype(np.float32)
+        o = orig.run(None, {"input_1": x})
+        ref = np.concatenate([o[0], o[1]], 1)
+        worst = max(worst, float(np.abs(ref - new.run(None, {"input_1": x})[0]).max()))
+    assert worst < 1e-4, worst
+    return {"max_abs_diff_vs_original": worst}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--models", default=str(ROOT / "models"))
@@ -323,8 +410,16 @@ def main():
     make_handpose(models / "handpose_estimation_mediapipe_2023feb.onnx", hand)
     report["checks"][hand.name] = check_handpose(models / "handpose_estimation_mediapipe_2023feb.onnx", hand)
 
+    sface = models / "sface_112.onnx"
+    make_sface(models / "face_recognition_sface_2021dec.onnx", sface)
+    report["checks"][sface.name] = check_sface(models / "face_recognition_sface_2021dec.onnx", sface)
+
+    pose = models / "pose_256.onnx"
+    make_pose(models / "pose_estimation_mediapipe_2023mar.onnx", pose)
+    report["checks"][pose.name] = check_pose(models / "pose_estimation_mediapipe_2023mar.onnx", pose)
+
     ok = True
-    for p in [models / ("yunet_%dx%d.onnx" % s) for s in YUNET_SIZES] + [palm, hand]:
+    for p in [models / ("yunet_%dx%d.onnx" % s) for s in YUNET_SIZES] + [palm, hand, sface, pose]:
         r = trt85_check.inspect(p)
         report["files"].append(r)
         ok &= not r["problems"]

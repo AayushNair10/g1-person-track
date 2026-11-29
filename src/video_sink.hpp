@@ -29,12 +29,18 @@ struct OverlayHand {
     bool highlight;
     std::string label;   // e.g. "right: Thumbs up"
 };
+struct OverlayLine {    // a bone of a skeleton (shoulders, arms)
+    float x1, y1, x2, y2;
+    bool highlight;      // the followed person's: green
+};
 struct Overlay {
     uint64_t frame = 0;
     double fps = 0, latency_ms = 0;
     std::vector<OverlayBox> boxes;
     std::vector<float> points;  // x, y pairs (face points)
     std::vector<OverlayHand> hands;
+    std::vector<OverlayLine> lines;
+    std::string headline;       // large second line: the followed person's gestures and the turn angle
     std::string status;         // appended to the status line
 };
 

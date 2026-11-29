@@ -6,6 +6,7 @@
 //                tracker hands them a new ID
 //   still none : after `reacquire_after` frames with no target (the tracker has dropped the old
 //                track by then: track_buffer = 30), start over with the largest person
+//   focus_on() : the caller names the target (the person who gestures, see focus.hpp); kept like any other
 #pragma once
 
 #include <algorithm>
@@ -24,7 +25,7 @@ class TargetSelector {
 public:
     explicit TargetSelector(const TargetConfig& cfg = TargetConfig()) : cfg_(cfg) {}
 
-    enum class Event { None, Acquired, Kept, Relocked, Lost };
+    enum class Event { None, Acquired, Kept, Relocked, Lost, Switched };
 
     // Returns true and fills `out` when there is a target this frame.
     bool update(const std::vector<TrackOut>& tracks, TrackOut& out) {
@@ -63,7 +64,17 @@ public:
         return keep(*big, out, Event::Acquired);
     }
 
+    // Makes `t` the target now (it replaces this frame's result of update()).
+    void focus_on(const TrackOut& t) {
+        TrackOut unused;
+        id_ = t.id;
+        had_target_ = true;
+        ++switches_;
+        keep(t, unused, Event::Switched);
+    }
+
     int target_id() const { return id_; }
+    int switches() const { return switches_; }      // focus moved to a person who gestured
     int relocks() const { return relocks_; }        // ID changed, same place (IoU re-lock)
     int reacquires() const { return reacquires_; }  // target lost for good, new largest person
     int id_changes() const { return relocks_ + reacquires_; }
@@ -95,7 +106,7 @@ private:
     int id_ = -1;
     float last_[4] = {0, 0, 0, 0};
     int missing_ = 0;
-    int relocks_ = 0, reacquires_ = 0;
+    int relocks_ = 0, reacquires_ = 0, switches_ = 0;
     bool had_target_ = false;
     Event event_ = Event::None;
 };

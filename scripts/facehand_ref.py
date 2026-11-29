@@ -98,20 +98,39 @@ def iou(a, b):
     return inter / u if u > 0 else 0.0
 
 
-def decode_faces(out, lb, fw, fh, conf=0.6, nms=0.3):
-    """out: (100, 15) -> list of (x1 y1 x2 y2 score, 10 points) in frame pixels."""
+def yunet_anchors(w, h):
+    """(stride, gx, gy) per row of the raw YuNet output: strides 8, 16, 32, each grid row by row."""
+    out = []
+    for s in (8, 16, 32):
+        gy, gx = np.mgrid[0:h // s, 0:w // s]
+        out.append(np.stack([np.full(gx.size, s), gx.reshape(-1), gy.reshape(-1)], 1))
+    return np.concatenate(out).astype(np.float32)
+
+
+def decode_faces(out, lb, fw, fh, conf=0.6, nms=0.3, top=100, clip=True):
+    """out: raw heads (N, 16) = cls obj dx dy dw dh, 5 points (dx dy) -> list of (x1 y1 x2 y2 score, 10 points) in
+    frame pixels (face_detector.hpp, in 32-bit floats like the C++)."""
+    f32 = np.float32
+    out = np.asarray(out, np.float32)
+    anc = yunet_anchors(lb["dw"], lb["dh"])
+    score = np.sqrt(np.clip(out[:, 0], 0, 1) * np.clip(out[:, 1], 0, 1))
+    idx = np.nonzero(score >= f32(conf))[0]
+    idx = idx[np.argsort(-score[idx], kind="stable")][:top]
     faces, kept = [], []
-    for r in out:
-        if not r[4] >= conf:
-            break
-        if any(iou(r[:4], k) > nms for k in kept):
+    for i in idx:
+        r, (s, gx, gy) = out[i], anc[i]
+        cx, cy = (r[2] + gx) * s, (r[3] + gy) * s
+        hw, hh = np.exp(r[4]) * s * f32(0.5), np.exp(r[5]) * s * f32(0.5)
+        b = [cx - hw, cy - hh, cx + hw, cy + hh]
+        if any(iou(b, k) > nms for k in kept):
             continue
-        kept.append(r[:4])
-        x1, y1 = lb_to_frame(lb, r[0], r[1])
-        x2, y2 = lb_to_frame(lb, r[2], r[3])
-        pts = [c for p in range(5) for c in lb_to_frame(lb, r[5 + 2 * p], r[6 + 2 * p])]
-        faces.append(np.array([min(max(x1, 0), fw), min(max(y1, 0), fh), min(max(x2, 0), fw), min(max(y2, 0), fh),
-                               r[4]] + pts, np.float64))
+        kept.append(b)
+        x1, y1 = lb_to_frame(lb, b[0], b[1])
+        x2, y2 = lb_to_frame(lb, b[2], b[3])
+        pts = [c for p in range(5) for c in lb_to_frame(lb, (r[6 + 2 * p] + gx) * s, (r[7 + 2 * p] + gy) * s)]
+        if clip:
+            x1, y1, x2, y2 = min(max(x1, 0), fw), min(max(y1, 0), fh), min(max(x2, 0), fw), min(max(y2, 0), fh)
+        faces.append(np.array([x1, y1, x2, y2, score[i]] + pts, np.float64))
     return faces
 
 

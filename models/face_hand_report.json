@@ -2,7 +2,7 @@
  "files": [
   {
    "file": "yunet_640x384.onnx",
-   "size_mb": 0.48,
+   "size_mb": 0.23,
    "opset": 11,
    "inputs": [
     [
@@ -17,43 +17,33 @@
    ],
    "outputs": [
     [
-     "dets",
+     "raw",
      [
       1,
-      100,
-      15
+      5040,
+      16
      ]
     ]
    ],
-   "n_nodes": 178,
+   "n_nodes": 110,
    "ops": {
-    "Add": 17,
-    "Clip": 6,
+    "Add": 2,
     "Concat": 4,
     "Conv": 53,
-    "Exp": 6,
-    "Gather": 2,
     "MaxPool": 4,
-    "Mul": 24,
     "Relu": 15,
     "Reshape": 12,
     "Resize": 2,
     "Sigmoid": 6,
-    "Split": 3,
-    "Sqrt": 3,
-    "Squeeze": 1,
-    "Sub": 6,
-    "TopK": 1,
-    "Transpose": 12,
-    "Unsqueeze": 1
+    "Transpose": 12
    },
-   "int64_initializers": 5,
+   "int64_initializers": 3,
    "end2end": null,
    "problems": []
   },
   {
    "file": "yunet_416x256.onnx",
-   "size_mb": 0.34,
+   "size_mb": 0.23,
    "opset": 11,
    "inputs": [
     [
@@ -68,43 +58,33 @@
    ],
    "outputs": [
     [
-     "dets",
+     "raw",
      [
       1,
-      100,
-      15
+      2184,
+      16
      ]
     ]
    ],
-   "n_nodes": 178,
+   "n_nodes": 110,
    "ops": {
-    "Add": 17,
-    "Clip": 6,
+    "Add": 2,
     "Concat": 4,
     "Conv": 53,
-    "Exp": 6,
-    "Gather": 2,
     "MaxPool": 4,
-    "Mul": 24,
     "Relu": 15,
     "Reshape": 12,
     "Resize": 2,
     "Sigmoid": 6,
-    "Split": 3,
-    "Sqrt": 3,
-    "Squeeze": 1,
-    "Sub": 6,
-    "TopK": 1,
-    "Transpose": 12,
-    "Unsqueeze": 1
+    "Transpose": 12
    },
-   "int64_initializers": 5,
+   "int64_initializers": 3,
    "end2end": null,
    "problems": []
   },
   {
    "file": "yunet_320x192.onnx",
-   "size_mb": 0.29,
+   "size_mb": 0.23,
    "opset": 11,
    "inputs": [
     [
@@ -119,37 +99,27 @@
    ],
    "outputs": [
     [
-     "dets",
+     "raw",
      [
       1,
-      100,
-      15
+      1260,
+      16
      ]
     ]
    ],
-   "n_nodes": 178,
+   "n_nodes": 110,
    "ops": {
-    "Add": 17,
-    "Clip": 6,
+    "Add": 2,
     "Concat": 4,
     "Conv": 53,
-    "Exp": 6,
-    "Gather": 2,
     "MaxPool": 4,
-    "Mul": 24,
     "Relu": 15,
     "Reshape": 12,
     "Resize": 2,
     "Sigmoid": 6,
-    "Split": 3,
-    "Sqrt": 3,
-    "Squeeze": 1,
-    "Sub": 6,
-    "TopK": 1,
-    "Transpose": 12,
-    "Unsqueeze": 1
+    "Transpose": 12
    },
-   "int64_initializers": 5,
+   "int64_initializers": 3,
    "end2end": null,
    "problems": []
   },
@@ -238,38 +208,117 @@
    "int64_initializers": 1,
    "end2end": null,
    "problems": []
+  },
+  {
+   "file": "sface_112.onnx",
+   "size_mb": 38.69,
+   "opset": 11,
+   "inputs": [
+    [
+     "data",
+     [
+      1,
+      3,
+      112,
+      112
+     ]
+    ]
+   ],
+   "outputs": [
+    [
+     "fc1",
+     [
+      1,
+      128
+     ]
+    ]
+   ],
+   "n_nodes": 88,
+   "ops": {
+    "BatchNormalization": 29,
+    "Conv": 27,
+    "Dropout": 1,
+    "Flatten": 1,
+    "Gemm": 1,
+    "Mul": 1,
+    "PRelu": 27,
+    "Sub": 1
+   },
+   "int64_initializers": 0,
+   "end2end": null,
+   "problems": []
+  },
+  {
+   "file": "pose_256.onnx",
+   "size_mb": 5.04,
+   "opset": 13,
+   "inputs": [
+    [
+     "input_1",
+     [
+      1,
+      256,
+      256,
+      3
+     ]
+    ]
+   ],
+   "outputs": [
+    [
+     "pose",
+     [
+      1,
+      196
+     ]
+    ]
+   ],
+   "n_nodes": 137,
+   "ops": {
+    "Add": 16,
+    "Clip": 48,
+    "Concat": 1,
+    "Conv": 65,
+    "MaxPool": 2,
+    "Pad": 1,
+    "Reshape": 2,
+    "Sigmoid": 1,
+    "Transpose": 1
+   },
+   "int64_initializers": 3,
+   "end2end": null,
+   "problems": []
   }
  ],
  "checks": {
   "yunet_640x384.onnx": {
-   "max_abs_diff_vs_original_decoded": 6.103515625e-05,
+   "max_abs_diff_vs_original_heads": 0.0,
    "opencv_faces": 16,
    "opencv_faces_not_found": 0,
-   "opencv_box_iou_min": 0.9999995827674866,
+   "opencv_box_iou_min": 0.9999995477601508,
    "opencv_score_diff_max": 1.1920928955078125e-07
   },
   "yunet_416x256.onnx": {
-   "max_abs_diff_vs_original_decoded": 3.0517578125e-05,
+   "max_abs_diff_vs_original_heads": 0.0,
    "opencv_faces": 16,
    "opencv_faces_not_found": 0,
-   "opencv_box_iou_min": 0.9999992251396179,
+   "opencv_box_iou_min": 0.9999992377817956,
    "opencv_score_diff_max": 5.960464477539063e-08
   },
   "yunet_320x192.onnx": {
-   "max_abs_diff_vs_original_decoded": 3.0517578125e-05,
+   "max_abs_diff_vs_original_heads": 0.0,
    "opencv_faces": 16,
    "opencv_faces_not_found": 0,
-   "opencv_box_iou_min": 0.9999994039535522,
+   "opencv_box_iou_min": 0.9999994142941822,
    "opencv_score_diff_max": 5.960464477539063e-08
   },
   "palm_192.onnx": {
    "max_abs_diff_vs_original": 0.0
   },
-  "palm_anchors_vs_zoo": {
-   "zoo_anchors": 2016,
-   "max_abs_diff": 7.450580596923828e-09
-  },
   "handpose_224.onnx": {
+   "max_abs_diff_vs_original": 0.0
+  },
+  "sface_112.onnx": "max |difference| to the original on 4 inputs: 2.1e-06",
+  "pose_256.onnx": {
    "max_abs_diff_vs_original": 0.0
   }
  }

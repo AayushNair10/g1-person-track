@@ -120,6 +120,10 @@ def row_of(r):
         "view_frames": s.get("view_frames", 0),
         "hand_pct": 100.0 * s["frames_with_hand"] / n if n and "frames_with_hand" in s else float("nan"),
         "gestures": ", ".join("%s %d" % kv for kv in sorted(s.get("gestures", {}).items())),
+        "pose_p95": s["pose"]["p95"] if "pose" in s else float("nan"),
+        "conversations": s.get("conversations", "-"),
+        "hands_to_owner": s.get("hands_to_owner", "-"),
+        "turn_abs_mean": s.get("turn_abs_mean", float("nan")),
     }
 
 
@@ -139,14 +143,16 @@ def write_tables(d, rows):
           "Live view frames > 0 = a browser was watching (costs some CPU).", "",
           "| run | note | engine | camera | variant | s | results/s | camera FPS | latency p50 / p95 ms | "
           "infer p50 ms | target present % | target ID changes (re-locks) | faces max | GPU % | CPU % | "
-          "RAM MB | power W | app RSS MB | live view frames | frames with a hand % | gestures (times) |",
-          "|" + "---|" * 21]
+          "RAM MB | power W | app RSS MB | live view frames | frames with a hand % | gestures (times) | "
+          "skeletons p95 ms | conversations | hands given to their owner | mean turn deg |",
+          "|" + "---|" * 25]
     for r in rows:
-        md.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s / %s | %s | %s | %d (%d) | %d | %s | %s | %s | %s | %s | %d | %s | %s |" % (
+        md.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s / %s | %s | %s | %d (%d) | %d | %s | %s | %s | %s | %s | %d | %s | %s | %s | %s | %s | %s |" % (
             r["run"], r["note"] or "-", r["engine"], r["camera"], r["variant"], f(r["seconds"], 0), f(r["fps"]),
             f(r["camera_fps"]), f(r["latency_p50"]), f(r["latency_p95"]), f(r["infer_p50"], 2), f(r["target_pct"]),
             r["id_changes"], r["relocks"], r["max_persons"], f(r["gpu_pct"]), f(r["cpu_pct"]), f(r["ram_mb"], 0),
-            f(r["power_w"], 2), f(r["rss_mb"], 0), r["view_frames"], f(r["hand_pct"]), r["gestures"] or "-"))
+            f(r["power_w"], 2), f(r["rss_mb"], 0), r["view_frames"], f(r["hand_pct"]), r["gestures"] or "-",
+            f(r["pose_p95"], 2), r["conversations"], r["hands_to_owner"], f(r["turn_abs_mean"])))
     open(os.path.join(d, "comparison.md"), "w").write("\n".join(md) + "\n")
     return "\n".join(md)
 
